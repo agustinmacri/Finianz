@@ -23,6 +23,7 @@ resultado realizado. Decisiones de Agustin (25-27/11/2026):
 import unicodedata
 from dataclasses import dataclass, field
 from datetime import date, timedelta
+from pathlib import Path
 
 MONEDAS = ("pesos", "mep", "ccl")
 TIPOS = {"compra": "Compra", "venta": "Venta", "ingreso": "Ingreso", "egreso": "Egreso", "deposito": "Depósito",
@@ -352,3 +353,40 @@ def desde_foto(cartera, fecha: date) -> list[Operacion]:
                                                              if tipo in ("Caución colocadora", "Crédito", "Pasivo")
                                                              and not (x.vencimiento and x.vencimiento > fecha) else "")))
     return lista
+
+
+def convertir(nombre: str, fecha: date) -> tuple[int, Path]:
+    """Pasa una cartera "foto" a operaciones (desde_foto) y la guarda; la versión anterior queda en
+    datos/carteras/anteriores/<nombre>_antes_de_operaciones.xlsx. Devuelve (operaciones creadas, copia)."""
+    import shutil
+    from carteras import excel
+    cartera = excel.leer(nombre)
+    if cartera.operaciones:
+        raise ValueError(f"{cartera.nombre} ya tiene operaciones.")
+    lista = desde_foto(cartera, fecha)
+    copia = excel.carpeta() / "anteriores" / f"{excel.ruta(nombre).stem}_antes_de_operaciones.xlsx"
+    copia.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy(excel.ruta(nombre), copia)
+    excel.guardar(excel.Cartera(cartera.nombre, [], cartera.supuestos, [], lista))
+    return len(lista), copia
+
+
+def agregar(nombre: str, op: Operacion, nueva: bool = False, supuestos: dict | None = None) -> int:
+    """Suma una operación a la hoja Operaciones de una cartera (o crea la cartera con esa operación, nueva=True).
+    Valida la operación y que la secuencia sea posible (no vender lo que no hay) antes de escribir. Devuelve cuántas
+    operaciones tiene la cartera."""
+    from carteras import excel
+    excel.validar_operacion(op)
+    if nueva:
+        nombre = excel.validar_nombre(nombre)
+        if nombre in excel.listar():
+            raise ValueError(f"Ya existe una cartera '{nombre}'.")
+        cartera = excel.Cartera(nombre, [], supuestos or {}, [], [])
+    else:
+        cartera = excel.leer(nombre)
+        if not cartera.operaciones and (cartera.posiciones or cartera.liquidez):
+            raise ValueError(f"{cartera.nombre} está cargada como foto: pasala a operaciones antes de sumar una.")
+    lista = cartera.operaciones + [op]
+    estado(lista, max(date.today(), op.fecha))
+    excel.guardar(excel.Cartera(cartera.nombre, [], cartera.supuestos, [], lista))
+    return len(lista)

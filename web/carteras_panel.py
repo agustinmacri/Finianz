@@ -178,6 +178,21 @@ def _tabla_vista(cartera, v: dict | None) -> pd.DataFrame:
     return tabla
 
 
+FORMATO_VISTA = {"Tir Nominal en base a proyeccion": "{:.2%}", "Nominales": "{:,.2f}", "Precio": "{:,.2f}",
+                 "Total": "{:,.2f}", "% Cartera": "{:.2%}", "Duration Activo": "{:.2f}"}
+
+
+def _sin_none(tabla: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
+    """Las columnas numéricas con celdas sin dato pasan a texto formateado con "" (la grilla muestra "None" en un
+    número vacío). Devuelve la tabla y su configuración de columnas."""
+    tabla, config_columnas = tabla.copy(), dict(COLUMNAS_TABLA)
+    for columna, formato in FORMATO_VISTA.items():
+        if columna in tabla.columns and tabla[columna].isna().any():
+            tabla[columna] = ["" if v is None or pd.isna(v) else formato.format(v + 0.0) for v in tabla[columna]]
+            config_columnas[columna] = st.column_config.TextColumn()
+    return tabla, config_columnas
+
+
 def _tabla_simple(filas: list[dict], columnas: dict, alto: int | None = None):
     """Un cuadro de composición: columnas = {clave del dato: (título, formato o None)}."""
     df = pd.DataFrame([{titulo: x.get(clave) for clave, (titulo, _) in columnas.items()} for x in filas])
@@ -413,6 +428,142 @@ def _evolucion(nombre: str, moneda: str, fecha, marca: int, estilo, paleta: dict
         st.warning(aviso)
 
 
+# Qué datos pide cada tipo de operación en el formulario "Cargar operación"
+CAMPOS_OPERACION = {
+    "Compra": ("ticker", "nominales", "precio", "moneda", "gastos"),
+    "Venta": ("ticker", "nominales", "precio", "moneda", "gastos"),
+    "Ingreso": ("ticker", "nominales", "precio", "moneda"),
+    "Egreso": ("ticker", "nominales", "precio", "moneda"),
+    "Depósito": ("monto", "moneda"),
+    "Retiro": ("monto", "moneda"),
+    "Dividendo": ("ticker", "monto", "moneda"),
+    "Cobro": ("ticker", "monto", "moneda"),
+    "Suscripción": ("monto", "tasa", "moneda"),
+    "Rescate": ("monto", "moneda"),
+    "Valuación": ("monto", "moneda"),
+    "Caución colocadora": ("monto", "tasa", "vencimiento", "moneda"),
+    "Crédito": ("monto", "tasa", "vencimiento", "moneda"),
+    "Pasivo": ("monto", "tasa", "vencimiento", "moneda"),
+}
+AYUDA_OPERACION = {
+    "Compra": "Descuenta de la liquidez de esa moneda el precio × nominales / 100 (bonos) o × cantidad (acciones), más gastos.",
+    "Venta": "Suma a la liquidez lo cobrado (menos gastos); el resultado es contra el costo promedio.",
+    "Ingreso": "Títulos que entran sin mover plata (tenencia previa, transferencia). Sin precio: el cierre de ese día como costo.",
+    "Egreso": "Títulos que salen sin mover plata. Cuenta como retiro del cliente, no como venta.",
+    "Depósito": "Aporte del cliente: no es ganancia.",
+    "Retiro": "Retiro del cliente: no es pérdida.",
+    "Dividendo": "Entra a la liquidez y al resultado realizado.",
+    "Cobro": "Solo si el aviso de pago difiere de lo calculado: este monto reemplaza el cupón o la amortización de ese día.",
+    "Suscripción": "Pasa plata de la liquidez al money market, que rinde a la TNA indicada.",
+    "Rescate": "Vuelve plata del money market a la liquidez.",
+    "Valuación": "El saldo que informa el fondo: corrige el money market a ese monto.",
+    "Caución colocadora": "Sale de la liquidez y vuelve al vencimiento con el interés simple a esa TNA.",
+    "Crédito": "Sale de la liquidez y vuelve al vencimiento con el interés simple a esa TNA.",
+    "Pasivo": "Entra a la liquidez y se cancela al vencimiento con el interés simple a esa TNA.",
+}
+
+
+def _cargar_operacion(nombre: str | None, nueva: bool = False):
+    """Formulario para sumar una operación (Agustin, 28/11/2026): pide solo los datos de ese tipo, valida y la agrega
+    a la hoja Operaciones. Con nueva=True, crea la cartera con su primera operación."""
+    from carteras import operaciones as ops
+    base = f"op_{nombre or 'nueva'}_{st.session_state.get('version_carga', 0)}"
+    with st.container(border=True):
+        st.markdown("**Cargar operación**")
+        nombre_nuevo = st.text_input("Nombre de la cartera", placeholder="Ej.: Pérez Juan", key=f"{base}_nombre") if nueva else nombre
+        col1, col2, col3 = st.columns([1, 1.3, 1.5])
+        fecha_op = col1.date_input("Fecha (concertación)", value=date.today(), format="DD/MM/YYYY", key=f"{base}_fecha")
+        tipo = col2.selectbox("Tipo", list(CAMPOS_OPERACION), key=f"{base}_tipo")
+        contraparte = col3.text_input("Contraparte (opcional)", key=f"{base}_contraparte")
+        campos = CAMPOS_OPERACION[tipo]
+        st.caption(AYUDA_OPERACION[tipo])
+        valores = {}
+        columnas = st.columns(len(campos))
+        for columna, campo in zip(columnas, campos):
+            clave = f"{base}_{campo}"
+            if campo == "ticker":
+                valores[campo] = columna.text_input("Ticker", key=clave, placeholder="TZXD7, AL30, GGAL").strip().upper() or None
+            elif campo == "nominales":
+                valores[campo] = columna.number_input("Nominales (cantidad en acciones)", min_value=0.0, value=None,
+                                                      step=1.0, format="%.2f", key=clave)
+            elif campo == "precio":
+                opcional = tipo in ("Ingreso", "Egreso")
+                valores[campo] = columna.number_input("Precio" + (" (opcional)" if opcional else ""), min_value=0.0,
+                                                      value=None, format="%.4f", key=clave,
+                                                      help="Por 100 VN en bonos, por unidad en acciones y CEDEARs, en "
+                                                           "la moneda de la operación"
+                                                           + (". Vacío: el cierre de ese día." if opcional else "."))
+            elif campo == "moneda":
+                valores[campo] = columna.selectbox("Moneda", list(ops.MONEDAS), key=clave,
+                                                   format_func={"pesos": "Pesos", "mep": "Dólar MEP", "ccl": "Dólar cable"}.get)
+            elif campo == "gastos":
+                valores[campo] = columna.number_input("Gastos (opcional)", min_value=0.0, value=None, format="%.2f", key=clave)
+            elif campo == "monto":
+                valores[campo] = columna.number_input("Monto", min_value=0.0, value=None, format="%.2f", key=clave)
+            elif campo == "tasa":
+                valores[campo] = columna.number_input("Tasa (TNA %)", min_value=0.0, value=None, format="%.2f", key=clave)
+            elif campo == "vencimiento":
+                valores[campo] = columna.date_input("Vencimiento", value=None, format="DD/MM/YYYY", key=clave)
+        nota = st.text_input("Nota (opcional)", key=f"{base}_nota")
+        if st.button("Agregar operación", type="primary", key=f"{base}_agregar"):
+            op = ops.Operacion(fecha=fecha_op, tipo=tipo, ticker=valores.get("ticker"), nominales=valores.get("nominales"),
+                               precio=valores.get("precio"), moneda=valores.get("moneda") or "pesos",
+                               monto=valores.get("monto"),
+                               tasa=valores["tasa"] / 100 if valores.get("tasa") is not None else None,
+                               vencimiento=valores.get("vencimiento"), gastos=valores.get("gastos") or 0.0,
+                               contraparte=contraparte.strip() or None, nota=nota.strip() or None)
+            try:
+                cantidad = ops.agregar(nombre_nuevo or "", op, nueva=nueva)
+            except PermissionError:
+                st.error("No se pudo escribir el archivo: cerralo en Excel y volvé a intentar.")
+            except Exception as e:
+                st.error(str(e).splitlines()[0])
+            else:
+                st.session_state["version_carga"] = st.session_state.get("version_carga", 0) + 1
+                st.toast(f"{tipo} agregada ({cantidad} operaciones)")
+                if nueva:
+                    st.session_state["cartera_pendiente"] = excel.validar_nombre(nombre_nuevo)
+                st.rerun()
+
+
+def _operaciones_cargadas(cartera):
+    """Las operaciones de la cartera, de la más nueva a la más vieja (para corregir o borrar: Editar)."""
+    with st.expander(f"Operaciones cargadas ({len(cartera.operaciones)})"):
+        filas = [{"Fecha": op.fecha, "Tipo": op.tipo, "Ticker": op.ticker or "", "Nominales": op.nominales,
+                  "Precio": op.precio, "Moneda": op.moneda, "Monto": op.monto,
+                  "Tasa (TNA %)": op.tasa * 100 if op.tasa is not None else None, "Vencimiento": op.vencimiento,
+                  "Contraparte": op.contraparte or "", "Nota": op.nota or ""}
+                 for op in sorted(cartera.operaciones, key=lambda o: o.fecha, reverse=True)]
+        tabla = pd.DataFrame(filas)
+        formatos = {"Nominales": "{:,.2f}", "Precio": "{:,.4f}", "Monto": "{:,.2f}", "Tasa (TNA %)": "{:.2f}",
+                    "Fecha": "{:%d/%m/%Y}", "Vencimiento": "{:%d/%m/%Y}"}
+        st.dataframe(tabla.style.format({c: f for c, f in formatos.items() if c in tabla.columns}, na_rep=""),
+                     hide_index=True, width="stretch")
+        st.caption("Para corregir o borrar una operación: ✏️ Editar.")
+
+
+def _pasar_a_operaciones(nombre: str):
+    """Una cartera cargada como foto se pasa a operaciones para poder cargarle compras, ventas, etc."""
+    from carteras import operaciones as ops
+    with st.expander("Cargar operaciones en esta cartera"):
+        st.caption("Esta cartera está cargada como foto (tenencias y liquidez). Para cargarle operaciones, primero se "
+                   "pasa a operaciones: cada tenencia entra como Ingreso al cierre de la fecha que elijas (ese precio "
+                   "queda como costo) y la liquidez como Depósito. La versión anterior queda en "
+                   "datos/carteras/anteriores/.")
+        col1, col2 = st.columns([1, 2], vertical_alignment="bottom")
+        fecha_foto = col1.date_input("Fecha de la foto", value=date.today(), format="DD/MM/YYYY", key=f"foto_{nombre}")
+        if col2.button("Pasar a operaciones", key=f"convertir_{nombre}"):
+            try:
+                cantidad, _ = ops.convertir(nombre, fecha_foto)
+            except PermissionError:
+                st.error("No se pudo escribir el archivo: cerralo en Excel y volvé a intentar.")
+            except Exception as e:
+                st.error(str(e).splitlines()[0])
+            else:
+                st.toast(f"{cantidad} operaciones creadas")
+                st.rerun()
+
+
 def _editar_operaciones(cartera, nombre: str, clave_edicion: str):
     """Editor de la hoja Operaciones: las posiciones y la liquidez se calculan solas."""
     from carteras import operaciones as ops
@@ -615,7 +766,13 @@ def ver_cartera(nombre: str | None, moneda: str, fecha: date | None, marca: int,
 
     tabla = _filas_tabla(cartera, v)
     if not editando:
-        st.dataframe(_tabla_vista(cartera, v), hide_index=True, width="stretch", column_config=COLUMNAS_TABLA)
+        vista, config_columnas = _sin_none(_tabla_vista(cartera, v))
+        st.dataframe(vista, hide_index=True, width="stretch", column_config=config_columnas)
+        if cartera.operaciones:
+            _cargar_operacion(nombre)
+            _operaciones_cargadas(cartera)
+        else:
+            _pasar_a_operaciones(nombre)
         if v:
             st.caption(v["nota_valuacion"] + " Calculadora de Finianz.")
             for aviso in v["avisos"]:
@@ -651,6 +808,15 @@ def ver_cartera(nombre: str | None, moneda: str, fecha: date | None, marca: int,
     if cartera.operaciones:
         _editar_operaciones(cartera, nombre, clave_edicion)
         return
+    if nombre is None:
+        modo = st.radio("Cómo la cargás", ["Por operaciones", "Por tenencias (foto)"], horizontal=True,
+                        key="modo_nueva", help="Por operaciones: depósitos, compras, ventas, etc.; las posiciones, el "
+                                               "costo y los resultados salen solos. Por tenencias: lo que tiene hoy.")
+        if modo == "Por operaciones":
+            st.caption("Cargá la primera operación (por ejemplo, el depósito inicial o el ingreso de los títulos que "
+                       "ya tiene) y la cartera se crea con ella; las demás, desde la cartera.")
+            _cargar_operacion(None, nueva=True)
+            return
 
     # Edición sobre la misma tabla: lo calculado queda fijo y se actualiza al guardar
     st.caption("Editá ticker y nominales (en acciones y CEDEARs, la cantidad); tipo y descripción son opcionales. "

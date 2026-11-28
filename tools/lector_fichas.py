@@ -97,8 +97,9 @@ VER_BORRADORES = {
 APROBAR_FICHA = {
     "name": "aprobar_ficha",
     "description": (
-        "Aprueba un borrador: lo valida y lo pasa a las fichas definitivas, donde lo usan las calculadoras. Usala SOLO si "
-        "el usuario te pidió explícitamente aprobar ese bono (o todos) en este pedido; nunca por iniciativa propia."
+        "Aprueba un borrador: lo valida, lo pasa a las fichas definitivas (donde lo usan las calculadoras) y lo saca de "
+        "los borradores, junto con sus copias del mismo bono; con el ticker de un dual aprueba las dos patas. Usala SOLO "
+        "si el usuario te pidió explícitamente aprobar ese bono (o todos) en este pedido; nunca por iniciativa propia."
     ),
     "parameters": {"type": "object", "properties": {
         "ticker": {"type": "string", "description": "Ticker del borrador"},
@@ -124,7 +125,8 @@ BUSCAR_EMISION_ORIGINAL = {
 }
 DESCARTAR_BORRADOR = {
     "name": "descartar_borrador",
-    "description": "Borra un borrador sin aprobarlo. Usala SOLO si el usuario te lo pidió explícitamente.",
+    "description": ("Borra un borrador sin aprobarlo (uno mal armado o duplicado). Usala SOLO si el usuario te lo "
+                    "pidió explícitamente para ese borrador. No hace falta después de aprobar: aprobar ya lo saca."),
     "parameters": _TICKER,
 }
 

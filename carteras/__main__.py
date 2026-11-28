@@ -42,19 +42,11 @@ def main(argv: list[str]):
             print("Indicá la fecha de los ingresos: --fecha AAAA-MM-DD (se usan los cierres de ese día).")
             return
         try:
-            cartera = excel.leer(argv[1])
-            if cartera.operaciones:
-                print(f"{cartera.nombre} ya tiene operaciones.")
-                return
-            lista = ops.desde_foto(cartera, date.fromisoformat(opcion("--fecha")))
-            copia = excel.carpeta() / "anteriores" / f"{excel.ruta(argv[1]).stem}_antes_de_operaciones.xlsx"
-            copia.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy(excel.ruta(argv[1]), copia)
-            excel.guardar(excel.Cartera(cartera.nombre, [], cartera.supuestos, [], lista))
+            cantidad, copia = ops.convertir(argv[1], date.fromisoformat(opcion("--fecha")))
         except (ValueError, ErrorAPI) as e:
             print(f"Error: {str(e).splitlines()[0]}")
             return
-        print(f"{cartera.nombre}: {len(lista)} operaciones creadas (la versión anterior quedó en {copia}).")
+        print(f"{argv[1]}: {cantidad} operaciones creadas (la versión anterior quedó en {copia}).")
         return
     try:
         fecha = date.fromisoformat(opcion("--fecha")) if opcion("--fecha") else None

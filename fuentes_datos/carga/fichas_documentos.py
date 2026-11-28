@@ -841,9 +841,20 @@ def pendientes() -> list[dict]:
 
 def aprobar(clave: str, carpeta: Path | None = None, por: str = "Agustin", hoy: date | None = None,
             nuevo: bool = False) -> str:
-    """Valida el borrador y lo pasa al archivo de su familia con revisado = true.
+    """Valida el borrador y lo pasa al archivo de su familia con revisado = true. El borrador aprobado sale de la
+    lista, junto con cualquier copia del mismo bono (mismo ticker y familia) que haya quedado de otro documento
+    (Agustin, 28/11/2026). Si el ticker es de un dual con las dos patas en borrador, se aprueban las dos.
 
     nuevo=True confirma que no es ninguno de los bonos ya cargados con las mismas condiciones."""
+    patas = [b for b in _leer_borradores() if (b.get("ticker") or "").upper() == clave.upper()]
+    familias = {b.get("familia") for b in patas}
+    if len(familias) > 1 and not any(b.get("clave", "").upper() == clave.upper() for b in patas):
+        return "\n".join(_aprobar_uno(b["clave"], carpeta, por, hoy, nuevo)
+                         for b in {b.get("familia"): b for b in patas}.values())
+    return _aprobar_uno(clave, carpeta, por, hoy, nuevo)
+
+
+def _aprobar_uno(clave: str, carpeta: Path | None, por: str, hoy: date | None, nuevo: bool) -> str:
     hoy = hoy or date.today()
     borradores = _leer_borradores()
     elegido = _elegir_borrador(borradores, clave)
@@ -869,8 +880,15 @@ def aprobar(clave: str, carpeta: Path | None = None, por: str = "Agustin", hoy: 
     destino = (carpeta or leer_fichas.CARPETA) / ARCHIVO_DE_FAMILIA[ficha["familia"]]
     with open(destino, "a", encoding="utf-8") as archivo:
         archivo.write("\n" + a_toml(ficha))
-    _guardar_borradores([b for b in borradores if b is not elegido])
-    return f"{ficha['ticker']} aprobado y agregado a {destino.name}."
+    mismo_bono = lambda b: (b is elegido or ((b.get("ticker") or "").upper() == ficha["ticker"].upper()
+                                             and b.get("familia") == ficha["familia"]))
+    copias = [b.get("clave", "?") for b in borradores if mismo_bono(b) and b is not elegido]
+    quedan = [b for b in borradores if not mismo_bono(b)]
+    _guardar_borradores(quedan)
+    otra_pata = [b.get("clave", "?") for b in quedan if (b.get("ticker") or "").upper() == ficha["ticker"].upper()]
+    return (f"{ficha['ticker']} aprobado ({ficha['familia']}) y agregado a {destino.name}; sacado de los borradores"
+            + (f" (también sus copias: {', '.join(copias)})" if copias else "")
+            + (f". Queda en borrador la otra pata: {', '.join(otra_pata)}" if otra_pata else "") + ".")
 
 
 def _convertir(valor: str):

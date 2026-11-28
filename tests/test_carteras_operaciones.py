@@ -142,7 +142,46 @@ def test_evolucion_y_twr():
         ops.tipo_de_cambio = originales
 
 
+def test_cargar_y_convertir():
+    """Cargar una operación (panel), crear una cartera con su primera operación y pasar una foto a operaciones."""
+    import tempfile
+    from pathlib import Path
+    with tempfile.TemporaryDirectory() as d:
+        original, originales = excel.carpeta, (ops.tipo_de_cambio, ops.precio_cierre, ops.es_renta_fija)
+        excel.carpeta = lambda: Path(d)
+        ops.tipo_de_cambio = lambda m, dia: {"pesos": 1.0, "mep": 1000.0, "ccl": 1100.0}[m]
+        ops.precio_cierre = lambda t, m, dia: 50.0
+        ops.es_renta_fija = lambda t: False
+        try:
+            assert ops.agregar("Nueva", ops.Operacion(D(6, 1), "Depósito", monto=1000.0), nueva=True) == 1
+            assert ops.agregar("Nueva", ops.Operacion(D(6, 2), "Compra", "GGAL", 10, 50.0)) == 2
+            try:
+                ops.agregar("Nueva", ops.Operacion(D(6, 3), "Venta", "GGAL", 20, 50.0))
+                raise AssertionError("no se puede vender más de lo que hay")
+            except ValueError:
+                pass
+            assert len(excel.leer("Nueva").operaciones) == 2              # la venta imposible no se guardó
+            try:
+                ops.agregar("Nueva", ops.Operacion(D(6, 3), "Depósito", monto=1.0), nueva=True)
+                raise AssertionError("ya existe")
+            except ValueError:
+                pass
+            excel.guardar(excel.Cartera("Foto", [excel.Posicion("GGAL", 100)], {}, [], []))
+            try:
+                ops.agregar("Foto", ops.Operacion(D(6, 3), "Depósito", monto=1.0))
+                raise AssertionError("una foto se convierte antes")
+            except ValueError:
+                pass
+            cantidad, copia = ops.convertir("Foto", D(6, 1))
+            assert cantidad == 1 and copia.exists()
+            assert [(o.tipo, o.ticker, o.precio) for o in excel.leer("Foto").operaciones] == [("Ingreso", "GGAL", 50.0)]
+        finally:
+            excel.carpeta = original
+            ops.tipo_de_cambio, ops.precio_cierre, ops.es_renta_fija = originales
+
+
 if __name__ == "__main__":
-    for prueba in (test_libro, test_cobro_del_aviso_y_errores, test_excel_y_valuacion, test_evolucion_y_twr):
+    for prueba in (test_libro, test_cobro_del_aviso_y_errores, test_excel_y_valuacion, test_evolucion_y_twr,
+                   test_cargar_y_convertir):
         prueba()
         print(f"OK {prueba.__name__}")

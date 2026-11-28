@@ -382,8 +382,11 @@ def test_dual_un_borrador_por_pata():
             # Leer de nuevo no duplica: completa cada pata
             fd.leer(str(documento), extractor=lambda texto: dual, hoy=date(2026, 11, 20))
             assert sorted(b["clave"] for b in fd.pendientes()) == ["TMVE8-DL", "TMVE8-TAMAR"]
-            fd.aprobar("TMVE8-DL", hoy=date(2026, 11, 20))
-            fd.aprobar("TMVE8-TAMAR", hoy=date(2026, 11, 20))
+            # El ticker solo aprueba las dos patas; cada una sale de los borradores, y también una copia del mismo bono
+            borradores = fd.pendientes()
+            fd._guardar_borradores(borradores + [dict(patas["TMVE8-DL"], clave="TMVE8-DL-COPIA")])
+            r = fd.aprobar("TMVE8", hoy=date(2026, 11, 20))
+            assert r.count("aprobado") == 2 and "TMVE8-DL-COPIA" in r, r
             familias = sorted(f["familia"] for f in leer_fichas.fichas_de("TMVE8"))
             assert familias == ["dolar_linked_bullet", "tamar_capitalizable"], familias
             assert all("dual_con" not in f and "DUAL" in f["tipo"] for f in leer_fichas.fichas_de("TMVE8"))
