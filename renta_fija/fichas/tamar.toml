@@ -154,3 +154,15 @@ margen = 0
 revisado = true
 fuente = "resultado de licitación del 2026-07-29 (https://www.argentina.gob.ar/noticias/resultado-de-la-licitacion-por-efectivo-de-instrumentos-del-tesoro-nacional-denominados-8); borrador del lector de fichas; aprobado por Agustin el 26/11/2026"
 nota = "DUAL TAMAR/DL. Paga lo que más rinda entre la tasa TAMAR y el dólar linked."
+
+[[bono]]
+ticker = "M10Y7"
+tipo = "LETAMAR"
+familia = "tamar_capitalizable"
+ley = "AR"
+emision = 2026-11-30
+vencimiento = 2027-05-10
+margen = 0.04
+base = "30/360"
+revisado = true
+fuente = "llamado a licitación del 2026-11-24 (https://www.argentina.gob.ar/noticias/llamado-licitacion-de-instrumentos-del-tesoro-nacional-denominados-en-pesos-y-en-dolares-17); borrador del lector de fichas; completado con resultado de licitación del 2026-11-26 (https://www.argentina.gob.ar/noticias/resultado-de-la-licitacion-por-efectivo-de-instrumentos-del-tesoro-nacional-denominados-18); borrador del lector de fichas; completado con llamado a licitación del 2026-11-24 (https://www.argentina.gob.ar/noticias/llamado-licitacion-de-instrumentos-del-tesoro-nacional-denominados-en-pesos-y-en-dolares-17); borrador del lector de fichas; completado con resultado de licitación del 2026-11-26 (https://www.argentina.gob.ar/noticias/resultado-de-la-licitacion-por-efectivo-de-instrumentos-del-tesoro-nacional-denominados-18); borrador del lector de fichas; aprobado por Agustin (vía agente de renta fija) el 28/11/2026"
